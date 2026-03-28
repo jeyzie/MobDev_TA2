@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:provider/provider.dart';
 import 'package:task_manager_app/providers/settings_provider.dart';
+import 'package:task_manager_app/providers/user_provider.dart';
 import 'package:task_manager_app/screens/login_screen.dart';
 import 'package:task_manager_app/screens/main_screen.dart';
 import 'package:task_manager_app/constants/app_colors.dart';
@@ -18,8 +19,11 @@ class MyApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return ChangeNotifierProvider(
-      create: (_) => SettingsProvider(),
+    return MultiProvider(
+      providers: [
+        ChangeNotifierProvider(create: (_) => SettingsProvider()),
+        ChangeNotifierProvider(create: (_) => UserProvider()), // no load here
+      ],
       child: Consumer<SettingsProvider>(
         builder: (context, settings, _) {
           return MaterialApp(
@@ -62,7 +66,7 @@ class MyApp extends StatelessWidget {
                   if (user == null) {
                     return const LoginScreen();
                   }
-                  return const MainScreen();
+                  return const MainScreen(); // user is signed in
                 }
                 return const Scaffold(
                   body: Center(child: CircularProgressIndicator()),

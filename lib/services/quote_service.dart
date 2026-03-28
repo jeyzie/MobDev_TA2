@@ -3,32 +3,7 @@ import 'package:http/http.dart' as http;
 
 class QuoteService {
   static Future<String> fetchMotivationalQuote() async {
-    // Try primary API
-    try {
-      final client = http.Client();
-      final response = await client
-          .get(
-            Uri.parse(
-              'https://api.quotable.io/random?_=${DateTime.now().millisecondsSinceEpoch}',
-            ),
-            headers: {
-              'Cache-Control': 'no-cache, no-store, must-revalidate',
-              'Pragma': 'no-cache',
-              'Expires': '0',
-            },
-          )
-          .timeout(const Duration(seconds: 5));
-      client.close();
-
-      if (response.statusCode == 200) {
-        final data = jsonDecode(response.body);
-        return '“${data['content']}” — ${data['author']}';
-      }
-    } catch (_) {
-      // fall through to backup
-    }
-
-    // Fallback to ZenQuotes API
+    // Try ZenQuotes with a short timeout
     try {
       final client = http.Client();
       final response = await client
@@ -38,7 +13,7 @@ class QuoteService {
             ),
             headers: {'Cache-Control': 'no-cache'},
           )
-          .timeout(const Duration(seconds: 5));
+          .timeout(const Duration(seconds: 1));
       client.close();
 
       if (response.statusCode == 200) {
@@ -46,11 +21,28 @@ class QuoteService {
         final quote = data[0];
         return '“${quote['q']}” — ${quote['a']}';
       }
-    } catch (_) {
-      // fall through to final fallback
-    }
+    } catch (_) {}
 
-    // Final fallback – random local quotes
+    // Fallback to Quotable with a short timeout
+    try {
+      final client = http.Client();
+      final response = await client
+          .get(
+            Uri.parse(
+              'https://api.quotable.io/random?_=${DateTime.now().millisecondsSinceEpoch}',
+            ),
+            headers: {'Cache-Control': 'no-cache'},
+          )
+          .timeout(const Duration(seconds: 1));
+      client.close();
+
+      if (response.statusCode == 200) {
+        final data = jsonDecode(response.body);
+        return '“${data['content']}” — ${data['author']}';
+      }
+    } catch (_) {}
+
+    // Fast local fallback (no wait)
     const fallbackQuotes = [
       'Stay motivated! Keep going! 💪',
       'Believe you can and you’re halfway there. — Theodore Roosevelt',

@@ -1,7 +1,9 @@
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
 import 'package:task_manager_app/constants/app_colors.dart';
+import 'package:task_manager_app/providers/user_provider.dart';
 
 class ProfileScreen extends StatefulWidget {
   const ProfileScreen({super.key});
@@ -77,6 +79,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
         await firestore.collection('users').doc(user.uid).update({
           'displayName': newName,
         });
+        // Update the provider so the main screen updates instantly
+        Provider.of<UserProvider>(context, listen: false).updateUser(displayName: newName);
         setState(() {
           _displayName = newName;
           _isLoading = false;
@@ -108,6 +112,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   setState(() => _isLoading = true);
                   try {
                     await firestore.collection('users').doc(user.uid).update({'avatarPath': path});
+                    // Update the provider so the main screen updates instantly
+                    Provider.of<UserProvider>(context, listen: false).updateUser(avatarPath: path);
                     setState(() {
                       _avatarPath = path;
                       _isLoading = false;

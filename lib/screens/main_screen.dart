@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:provider/provider.dart';
 import 'package:task_manager_app/constants/app_colors.dart';
 import 'package:task_manager_app/constants/app_styles.dart';
 import 'package:task_manager_app/screens/tasks_screen.dart';
@@ -9,6 +10,7 @@ import 'package:task_manager_app/screens/settings_screen.dart';
 import 'package:task_manager_app/screens/profile_screen.dart';
 import 'package:task_manager_app/services/quote_service.dart';
 import 'package:task_manager_app/screens/add_edit_task_screen.dart';
+import 'package:task_manager_app/providers/user_provider.dart';
 
 class MainScreen extends StatefulWidget {
   const MainScreen({super.key});
@@ -19,9 +21,6 @@ class MainScreen extends StatefulWidget {
 
 class _MainScreenState extends State<MainScreen> {
   int _selectedIndex = 0;
-  final user = FirebaseAuth.instance.currentUser!;
-  String _avatarPath = '';
-  String _displayName = '';
 
   final List<Widget> _screens = const [
     TasksScreen(),
@@ -34,25 +33,10 @@ class _MainScreenState extends State<MainScreen> {
   @override
   void initState() {
     super.initState();
-    _loadUserData();
-  }
-
-  Future<void> _loadUserData() async {
-    final doc = await FirebaseFirestore.instance
-        .collection('users')
-        .doc(user.uid)
-        .get();
-    if (mounted) {
-      setState(() {
-        if (doc.exists) {
-          _avatarPath = doc.data()?['avatarPath'] ?? '';
-          _displayName = doc.data()?['displayName'] ?? user.email!.split('@').first;
-        } else {
-          _displayName = user.email!.split('@').first;
-          _avatarPath = '';
-        }
-      });
-    }
+    // Load user data after first build (user is already signed in)
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      Provider.of<UserProvider>(context, listen: false).loadUserData();
+    });
   }
 
   void _onItemTapped(int index) {
@@ -62,60 +46,60 @@ class _MainScreenState extends State<MainScreen> {
       setState(() {
         _selectedIndex = index;
       });
-      // Reload user data when switching to Tasks or Overdue (they show the header)
-      if (index == 0 || index == 1) {
-        _loadUserData();
-      }
     }
   }
 
   Future<void> _showQuoteDialog() async {
-    // Show loading indicator
-    showDialog(
-      context: context,
-      barrierDismissible: false,
-      builder: (context) => const Center(child: CircularProgressIndicator()),
+  // Show loading indicator
+  showDialog(
+    context: context,
+    barrierDismissible: false,
+    builder: (context) => const Center(child: CircularProgressIndicator()),
+  );
+
+  try {
+    // The service now returns quickly (≤2 seconds) thanks to the optimized timeouts.
+    final quote = await QuoteService.fetchMotivationalQuote().timeout(
+      const Duration(seconds: 2), // safety net, rarely hit
+      onTimeout: () => 'Fetching quote took too long. Please try again.',
     );
 
-    try {
-      final quote = await QuoteService.fetchMotivationalQuote().timeout(
-        const Duration(seconds: 10),
-        onTimeout: () => 'Fetching quote took too long. Please try again.',
-      );
+    if (!mounted) return;
+    Navigator.pop(context); // close loader
 
-      if (!mounted) return;
-      Navigator.pop(context); // close loader
-
-      showDialog(
-        context: context,
-        builder: (context) => AlertDialog(
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-          title: Row(
-            children: const [
-              Icon(Icons.auto_awesome, color: AppColors.primary),
-              SizedBox(width: 8),
-              Text('✨ Inspiration ✨'),
-            ],
-          ),
-          content: Text(quote, style: Theme.of(context).textTheme.bodyMedium),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(context),
-              child: const Text('Close'),
-            ),
+    showDialog(
+      context: context,
+      builder: (context) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+        title: Row(
+          children: const [
+            Icon(Icons.auto_awesome, color: AppColors.primary),
+            SizedBox(width: 8),
+            Text('Inspiration'),
           ],
         ),
-      );
-    } catch (e) {
-      if (mounted) Navigator.pop(context); // close loader
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Failed to fetch quote: $e'), backgroundColor: AppColors.error),
-      );
-    }
+        content: Text(quote, style: Theme.of(context).textTheme.bodyMedium),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Close'),
+          ),
+        ],
+      ),
+    );
+  } catch (e) {
+    if (mounted) Navigator.pop(context); // close loader
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text('Failed to fetch quote: $e'), backgroundColor: AppColors.error),
+    );
   }
+}
 
   @override
   Widget build(BuildContext context) {
+    final userProvider = Provider.of<UserProvider>(context);
+    final avatarPath = userProvider.avatarPath;
+    final displayName = userProvider.displayName;
     final bool showHeader = _selectedIndex == 0 || _selectedIndex == 1;
     final theme = Theme.of(context);
     final textColor = theme.textTheme.bodyMedium!.color!;
@@ -136,19 +120,18 @@ class _MainScreenState extends State<MainScreen> {
                   children: [
                     GestureDetector(
                       onTap: () async {
-                        // Navigate to profile and reload when back
                         await Navigator.push(
                           context,
                           MaterialPageRoute(builder: (_) => const ProfileScreen()),
                         );
-                        await _loadUserData(); // reload after returning
+                        // No need to reload – UserProvider already updated during profile edits
                       },
                       child: CircleAvatar(
                         radius: 24,
-                        backgroundImage: _avatarPath.isNotEmpty
-                            ? AssetImage(_avatarPath)
+                        backgroundImage: avatarPath.isNotEmpty
+                            ? AssetImage(avatarPath)
                             : null,
-                        child: _avatarPath.isEmpty
+                        child: avatarPath.isEmpty
                             ? const Icon(Icons.person, size: 28)
                             : null,
                       ),
@@ -159,7 +142,7 @@ class _MainScreenState extends State<MainScreen> {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            'Hello, $_displayName!',
+                            'Hello, $displayName!',
                             style: AppStyles.heading2.copyWith(
                               fontSize: 18,
                               color: textColor,
@@ -193,9 +176,15 @@ class _MainScreenState extends State<MainScreen> {
           const BottomNavigationBarItem(icon: Icon(Icons.task), label: 'Tasks'),
           const BottomNavigationBarItem(icon: Icon(Icons.warning), label: 'Overdue'),
           BottomNavigationBarItem(
-            icon: ImageIcon(
-              AssetImage('assets/app-icon/icon.png'), // your logo
-              size: 24,
+            icon: Image.asset(
+              'assets/app-icon/icon.png',
+              width: 55,
+              height: 55,
+            ),
+            activeIcon: Image.asset(
+              'assets/app-icon/icon.png',
+              width: 55,
+              height: 55,
             ),
             label: 'Quote',
           ),
